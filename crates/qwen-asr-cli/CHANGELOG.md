@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.4](https://github.com/huanglizhuo/QwenASR/compare/qwen-asr-cli-v0.10.3...qwen-asr-cli-v0.10.4) (2026-11-28)
+
+
+### Performance Improvements
+
+* **tokenizer:** remove redundant UTF-8 conversions and retire stale project artifacts ([55c745d](https://github.com/huanglizhuo/QwenASR/commit/55c745df7d3125cfb4d2237f0081e67a48c08845))
+* **tokenizer:** remove redundant UTF-8 conversions and retire stale project artifacts ([fce3c98](https://github.com/huanglizhuo/QwenASR/commit/fce3c98cc11d2cced66dd36c200ab211fc495276))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * qwen-asr bumped from 0.11.4 to 0.11.5
+
 ## [0.10.3](https://github.com/huanglizhuo/QwenASR/compare/qwen-asr-cli-v0.10.2...qwen-asr-cli-v0.10.3) (2026-11-12)
 
 

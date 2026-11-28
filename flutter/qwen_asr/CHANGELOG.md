@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.1](https://github.com/huanglizhuo/QwenASR/compare/qwen_asr-v0.4.0...qwen_asr-v0.4.1) (2026-11-28)
+
+
+### Performance Improvements
+
+* **tokenizer:** remove redundant UTF-8 conversions and retire stale project artifacts ([55c745d](https://github.com/huanglizhuo/QwenASR/commit/55c745df7d3125cfb4d2237f0081e67a48c08845))
+* **tokenizer:** remove redundant UTF-8 conversions and retire stale project artifacts ([fce3c98](https://github.com/huanglizhuo/QwenASR/commit/fce3c98cc11d2cced66dd36c200ab211fc495276))
+
 ## [0.4.0](https://github.com/huanglizhuo/QwenASR/compare/qwen_asr-v0.3.0...qwen_asr-v0.4.0) (2026-07-25)
 
 

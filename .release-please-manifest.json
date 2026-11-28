@@ -1,5 +1,5 @@
 {
-    "crates/qwen-asr": "0.11.4",
-    "crates/qwen-asr-cli": "0.10.3",
-    "flutter/qwen_asr": "0.4.0"
+    "crates/qwen-asr": "0.11.5",
+    "crates/qwen-asr-cli": "0.10.4",
+    "flutter/qwen_asr": "0.4.1"
 }
