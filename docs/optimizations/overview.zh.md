@@ -1,15 +1,14 @@
 # QwenASR 性能优化清单
 
-本文档汇总了 QwenASR 纯 Rust CPU 推理引擎中使用的核心优化技术。当前版本在 Apple M5 上对 28.2 秒基准样本的离线转写可达 63+× RTF。
+本文记录 Rust CPU 推理引擎的实现。[基准结果](../benchmarks/results.md)列出了实测延迟、吞吐量和准确率。
 
 ## 1. 内存带宽与分配优化
 
 - **Decoder INT8 量化**: Decoder 权重（`QKV`、`O` 投影、`FFN` gate/up/down、`lm_head`）在加载时量化为带逐行缩放因子的 INT8。相比 FP32，内存读写减少约 4 倍，并去除了 BF16 到 F32 的转换开销。由专用 NEON INT8 算子执行。
-- **可复用工作区**: 消除了热点路径的堆内存分配。
+- **可复用工作区**: Encoder 和 Decoder 跨调用复用工作缓冲区。
   - **Encoder**: `EncoderBuffers` 持久化 `chunk_mel`、卷积变量和 `im2col` 矩阵。主激活张量 (`x`) 和 `window_starts` 在多次调用间复用。
   - **Decoder**: `DecoderBuffers` 预分配 BF16 到 F32 的转换空间，每次 Prefill 消除约 140 次分配。
-  - **Transcription**: 流式模式直接复用 Embedding 组装缓冲区。
-- **静态权重预转换**: 多 Token Decoder Prefill 权重在加载时从 BF16 转换为 F32 并缓存，避免流式或分段推理时重复转换。
+- **静态权重预转换**: Encoder 在加载时将线性层的 BF16 权重转换到可复用的 F32 缓冲。Decoder 的 BF16 prefill 路径在计算时将权重转换到临时工作区，或在 SME 面板打包时转换。
 
 ## 2. 算子融合与缓存局部性
 
@@ -23,7 +22,7 @@
   - `rms_norm`、`gelu` 和 `swiglu` 激活函数向量化，并使用多项式逼近指数运算。
   - RoPE 旋转位置编码使用 NEON 向量指令成对计算。
   - 使用 `vshll_n_u16` (NEON) 和 `_mm256_cvtepu16_epi32` (AVX2) 批量转换 BF16。
-- **Apple Accelerate & vDSP**: 密集矩阵运算（注意力分数、Mel 频谱生成）卸载至 Accelerate (BLAS)。使用 `vvexpf` 批量计算 Softmax 指数，`vDSP_dotpr` 触发 AMX 协处理器。
+- **Apple Accelerate & vDSP**: 密集矩阵运算（注意力分数、Mel 频谱生成）卸载至 Accelerate (BLAS)。使用 `vvexpf` 批量计算 Softmax 指数，`vDSP_dotpr` 计算点积。
 
 ## 4. 线程与并发
 
@@ -41,7 +40,6 @@
 
 ## 6. Round 15：工程优化与转写一致性检查
 
-以下改动位于 `r15-speedups` 分支；长上下文 decode 退化调查和空闲机线程数复核仍是合并门禁。
 各项测量及取舍见[实验记录](../research/experiments.md#speed-improvement-experiments--round-15-exact-only-audit-follow-up)。
 
 | 项目 | 当前保留实现 |

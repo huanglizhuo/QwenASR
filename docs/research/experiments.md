@@ -4,8 +4,8 @@ This file collects the optimization experiment diaries.
 
 ## Contents
 
-- [Speed Improvement Experiments — Round 1](#speed-improvement-experiments-round-1)
-- [Speed Improvement Experiments — Round 2](#speed-improvement-experiments-round-2)
+- [Speed Improvement Experiments — Round 1](#speed-improvement-experiments--round-1)
+- [Speed Improvement Experiments — Round 2](#speed-improvement-experiments--round-2)
 - [WER Recovery Experiments](#wer-recovery-experiments)
 - [Perf-round2 vs. Previous Implementation](#perf-round2-vs-previous-implementation)
 - [Speed Improvement Experiments — Round 3 (unchecked-ideas.md)](#speed-improvement-experiments--round-3-unchecked-ideasmd)
@@ -23,9 +23,9 @@ This file collects the optimization experiment diaries.
 - [Speed Improvement Experiments — Round 14 (A-layer micro-opts + B1 offline speculative decode)](#speed-improvement-experiments--round-14-a-layer-micro-opts--b1-offline-speculative-decode)
 - [Speed Improvement Experiments — Round 15 (exact-only audit follow-up)](#speed-improvement-experiments--round-15-exact-only-audit-follow-up)
 - [Speed Improvement Experiments — Round 16 (exact kernel follow-up)](#speed-improvement-experiments--round-16-exact-kernel-follow-up)
+- [Round 17 experiment results](#round-17-experiment-results)
 - [Autoresearch Program Baseline Experiments](#autoresearch-program-baseline-experiments)
 - [Historical Commit Ledger (perf-opt-1 branch)](#historical-commit-ledger-perf-opt-1-branch)
-- [Opportunity Backlog](#opportunity-backlog)
 
 ## Speed Improvement Experiments — Round 1
 
@@ -7225,8 +7225,7 @@ startup/memory win, not an inference-speed win, and is judged as such.
 
 ### R13-A: multi-token greedy verifier core — landed (infrastructure, no callsite)
 
-First phase of R13 (multi-token greedy verifier, plan in
-`docs/research/r13-mtgv-plan.md`). Lands the verifier primitive that a future
+First phase of the R13 multi-token greedy verifier. Lands the verifier primitive that a future
 speculative-decode caller (streaming overlap-draft, R13-B; offline layer-skip
 draft, R13-D) will drive. **No production callsite in this phase** — gate is
 tests + zero warnings only, no bench movement expected.
@@ -7294,7 +7293,7 @@ draft source and the production callsite.
 
 ## Speed Improvement Experiments — Round 13 (multi-token greedy verifier)
 
-Plan: `docs/research/r13-mtgv-plan.md`. Premise: R12-E2/E3 closed the F6/F7
+R12-E2/E3 closed the F6/F7
 infrastructure gap (batched INT8 kernels + `argmax_matvec_int8_batched` +
 measured ~constant lockstep step time for B ≤ 8), so a greedy verifier that
 advances one session by K ≤ 8 positions per weight stream is now cheap and
@@ -7348,7 +7347,7 @@ chunk's transcript, not an early exit.
 
 ### R13-B: streaming overlap-draft speculative decode — landed
 
-Second phase of R13 (plan `docs/research/r13-mtgv-plan.md`). Drives the R13-A
+Second phase of R13. Drives the R13-A
 verifier from a real draft source: the previous chunk's regenerated tail. When
 streaming re-decodes an overlapping audio window, the tokens at each absolute
 transcript position mostly reconverge, so the previous chunk's output is a
@@ -8508,9 +8507,22 @@ single-threaded paths and needs an accuracy-gate decision.
 
 ---
 
+## Round 17 experiment results
+
+On November 28, 2026, three isolated candidates were compared with `fe776a2f`
+on an M5 Pro using the 0.6B model. All three passed their bitwise checks.
+None met its performance acceptance criteria. Times below are medians of
+five paired changes; negative values indicate shorter elapsed time.
+
+| Candidate | Correctness check | Outcome |
+|---|---|---|
+| Batched and verify INT8 vocabulary projection inside the decode region | Tokens, hidden state and valid KV matched sequential decoding. | Multi-file wall time changed by −0.73% on repeat. Ten-minute segmented wall time changed by −3.96%, with only three of five pairs faster. |
+| Load-time SME weight panels for encoder conv_out | Grouped projections and final encoder output matched at 1 and 12 threads, including a one-row tail. | The 28-second repeat measured +0.59% encoder time and +0.88% wall time. The panels added 26.25 MiB. |
+| Assemble only unreused embeddings in push streaming | Per-chunk decoder inputs, KV length, tokens and callbacks matched across resets and final flush. | Two-minute assembly bytes fell by 80.79%. With 0.5-second chunks the API measured +0.03% push p95 and +0.45% wall time. |
+
 ## Autoresearch Program Baseline Experiments
 
-These experiments come from the initial `codex-auto-research` autoresearch program baseline (`programs.md`). They are structural buffer-reuse optimizations that predate the numbered round structure above.
+These experiments come from the initial `codex-auto-research` autoresearch program baseline. They are structural buffer-reuse optimizations that predate the numbered round structure above.
 
 ### exp-01: prepack decoder prefill weights
 
@@ -8891,144 +8903,3 @@ Auto-multilingual [default] / 中文 zh / English / 日本語 ja / 한국어 ko 
 engine chunk 2.0 s default, 1.0 s gated off, ≥ 3 s never offered). Disabled while
 a session runs; persisted to a small JSON file in app documents; applied at the
 next Start (session-level, no model reload).
-
----
-
-## Opportunity Backlog
-
-This backlog is distilled from the autoresearch programs (`programs.md`). Items are grouped by priority and are intended as starting points for future optimization rounds. Each entry keeps the same fields so it can be turned directly into a focused experiment.
-
-### P0 — highest expected payoff
-
-#### 1. Static weight prepack for decoder prefill and large heads
-
-- `Why`: decoder prefill repeatedly touches the same static matrices and still pays BF16 to F32 conversion plus row-major-to-kernel-unfriendly traversal on every invocation.
-- `Current evidence`:
-  - `crates/qwen-asr/src/decoder.rs` prefill path repeatedly calls `linear_nobias_bf16_scratch()`.
-  - `crates/qwen-asr/src/kernels/mod.rs` converts the full right-hand weight matrix into scratch for `seq_len > 1`.
-  - `lm_head` and aligner head are also static, repeatedly reused projections.
-- `Likely touch points`: `crates/qwen-asr/src/decoder.rs`, `crates/qwen-asr/src/align.rs`, `crates/qwen-asr/src/kernels/mod.rs`
-- `Expected payoff`: lower decoder prefill latency; smaller gap between first-call and later-call behavior; less scratch write traffic; more stable cache behavior in prefill and classification head paths.
-- `Validation metrics`: `--profile` time attributed to `bf16_matvec` and `bf16_to_f32_conv`; offline and streaming prefill timings; load-time increase versus decode-time decrease.
-- `Risks / unknowns`: pack format should not overfit one backend too early; load-time memory growth may be large on 1.7B; `blas` and `no-default-features` builds may want different pack layouts.
-
-#### 2. Encoder conv workspace reuse and stem specialization
-
-- `Why`: encoder stem is still a front-end ingestion hotspot with repeated buffer allocation and full `im2col` materialization.
-- `Current evidence`:
-  - `crates/qwen-asr/src/encoder.rs` allocates `chunk_mel`, `c1`, `c2`, `c3`, `reshaped`, and `pe` per chunk.
-  - `crates/qwen-asr/src/kernels/mod.rs` allocates `cols` in each `conv2d()`.
-  - `ledger.md` shows threaded `im2col` helped, implying the path is still relevant.
-- `Likely touch points`: `crates/qwen-asr/src/encoder.rs`, `crates/qwen-asr/src/context.rs`, `crates/qwen-asr/src/kernels/mod.rs`
-- `Expected payoff`: lower encoder latency; reduced allocator noise; reduced peak temporary memory; cleaner path to later specialized `3x3s2 pad1` conv kernels.
-- `Validation metrics`: `conv2d_op` time from `--profile`; encoder-only time in offline and streaming modes; peak RSS or coarse process memory if measurable.
-- `Risks / unknowns`: workspace sizing depends on chunk width and model size; specialized stem path must preserve current padding semantics exactly.
-
-#### 3. x86_64 INT8 decode coverage
-
-- `Why`: the highest-value single-token decode kernels exist on `aarch64` but are explicitly absent on `x86_64`.
-- `Current evidence`:
-  - `crates/qwen-asr/src/kernels/mod.rs` gates INT8 kernels behind `#[cfg(target_arch = "aarch64")]` and uses `unimplemented!()` otherwise.
-  - `crates/qwen-asr/src/kernels/avx.rs` currently contains BF16 and float SIMD work, but no matching INT8 decode kernels.
-- `Likely touch points`: `crates/qwen-asr/src/kernels/mod.rs`, `crates/qwen-asr/src/kernels/avx.rs`, `crates/qwen-asr/src/decoder.rs`
-- `Expected payoff`: major single-token latency reduction on desktop and server CPUs; parity of algorithmic strategy across architectures; better value from existing load-time quantization.
-- `Validation metrics`: token latency in streaming decode; `argmax`, `QKV`, `O-proj`, and `FFN` portion timing via `--profile`; architecture-specific benchmark comparison on x86 hosts.
-- `Risks / unknowns`: AVX2 is the minimum viable target; VNNI/AVX512VNNI should remain optional; epilogue fusion choices may constrain shared abstractions with `aarch64`.
-
-### P1 — substantial payoff, some prerequisites
-
-#### 4. Eliminate `conv3 -> reshaped -> conv_out` full reorder
-
-- `Why`: even after conv outputs are computed, the encoder currently performs a full tensor re-layout before the projection into model width.
-- `Current evidence`: `crates/qwen-asr/src/encoder.rs` builds `reshaped` by walking `[channel][freq][time]` into `[time][conv_proj_dim]`.
-- `Likely touch points`: `crates/qwen-asr/src/encoder.rs`, `crates/qwen-asr/src/kernels/mod.rs`
-- `Expected payoff`: reduced memory traffic after conv stem; lower encoder chunk tail latency; possible path to packed projection weights.
-- `Validation metrics`: encoder total time; CPU profile or `--profile` if a new counter is added later; differential measurement on short versus long chunks.
-- `Risks / unknowns`: BLAS expects dense row-major inputs; a direct projection path may need a custom kernel or tile packing.
-
-#### 5. Direct KV-cache write path for prefill K/V
-
-- `Why`: prefill currently materializes interleaved `pref_k` and `pref_v` buffers and then scatters them into the head-contiguous KV cache.
-- `Current evidence`: `crates/qwen-asr/src/decoder.rs` writes K/V into `pref_k` and `pref_v`, then loops over sequence positions to call `k_write_pos()` and `v_write_pos()`.
-- `Likely touch points`: `crates/qwen-asr/src/decoder.rs`, `crates/qwen-asr/src/kernels/mod.rs`
-- `Expected payoff`: less scatter overhead in prefill; fewer intermediate writes; better alignment with head-contiguous attention consumption.
-- `Validation metrics`: prefill latency; cache-write time from targeted microbenchmarks if later added; streaming chunk prefill time.
-- `Risks / unknowns`: rope and per-head RMSNorm currently operate on the interleaved layout; fused direct write may complicate code reuse with single-token decode.
-
-#### 6. Reusable transcription embedding workspace
-
-- `Why`: top-level transcription and streaming flows repeatedly allocate and copy large prompt plus encoder embedding buffers even though the sequence shape is predictable enough to reuse storage.
-- `Current evidence`:
-  - `crates/qwen-asr/src/transcribe.rs` allocates `input_embeds`, `enc_output`, and `tmp_embed` in multiple flows.
-  - `crates/qwen-asr/src/align.rs` performs similar embedding assembly work.
-- `Likely touch points`: `crates/qwen-asr/src/context.rs`, `crates/qwen-asr/src/transcribe.rs`, `crates/qwen-asr/src/align.rs`
-- `Expected payoff`: reduced allocator churn for offline, segmented, streaming, and aligner flows; better reuse of prompt and special-token embeddings.
-- `Validation metrics`: offline and streaming total time; counts of transient allocations from external profilers if available; first-run versus repeated-run stability.
-- `Risks / unknowns`: sequence lengths vary between modes; ownership between `QwenCtx`, streaming state, and aligner helpers must stay clear.
-
-#### 7. Streaming LCP reuse without float-row snapshot cloning
-
-- `Why`: current reuse logic persists the previous prefix as raw float embeddings and compares row-by-row, which is expensive and fragile versus token-level reuse metadata.
-- `Current evidence`:
-  - `crates/qwen-asr/src/transcribe.rs` stores `prev_prefill_embeds = input_embeds[..prefill_len * dim].to_vec()`.
-  - The reuse loop compares float rows to find the common prefix.
-- `Likely touch points`: `crates/qwen-asr/src/transcribe.rs`, `crates/qwen-asr/src/context.rs`
-- `Expected payoff`: lower streaming chunk overhead; smaller memory copies during rolling prefill reuse; more direct mapping between token history and KV reuse.
-- `Validation metrics`: streaming chunk latency; bytes copied into `prev_prefill_embeds` or successor state; stale/degen reset behavior stability.
-- `Risks / unknowns`: prefix equality in embedding space currently also covers encoder output positions, not just tokens; cache key design must distinguish prompt, encoder, suffix, and carryover text regions.
-
-#### 8. Tokenizer and prompt cache lifetime cleanup
-
-- `Why`: tokenizer reload is not the hottest inner-loop issue, but repeated top-level invocations still pay repeated JSON loading and prompt re-encoding costs.
-- `Current evidence`:
-  - `crates/qwen-asr/src/transcribe.rs` loads the tokenizer per transcription call.
-  - `crates/qwen-asr/src/context.rs` already caches prompt tokenization readiness, indicating a natural home for longer-lived tokenizer state.
-- `Likely touch points`: `crates/qwen-asr/src/context.rs`, `crates/qwen-asr/src/transcribe.rs`, `crates/qwen-asr/src/align.rs`
-- `Expected payoff`: better repeated-call latency; less duplicated setup work between offline, streaming, and aligner flows.
-- `Validation metrics`: cold versus warm top-level invocation latency; prompt-preparation time if profiled separately.
-- `Risks / unknowns`: keeping tokenizer in `QwenCtx` affects load semantics and memory lifetime.
-
-### P2 — useful but lower priority or blocked
-
-#### 9. Audio front-end workspace and FFT-specific specialization
-
-- `Why`: the mel front-end still materializes several whole-frame matrices and may be leaving performance on the table versus reusable workspace or real-FFT-specific paths.
-- `Current evidence`:
-  - `crates/qwen-asr/src/audio.rs` allocates `padded`, `windowed_all`, `re`, `im`, `power`, `mel`.
-  - Silence compaction also allocates `rms_vals`, `smooth_vals`, `sorted`, and output buffers.
-- `Likely touch points`: `crates/qwen-asr/src/audio.rs`, `crates/qwen-asr/src/context.rs`, `crates/qwen-asr/src/kernels/mod.rs`
-- `Expected payoff`: lower encoder-front latency; lower peak temporary memory; possible library-assisted gains on Apple via vDSP or real-FFT specialization.
-- `Validation metrics`: isolated mel spectrogram timing; offline end-to-end timing on short clips where front-end cost is more visible; silence-skip workloads.
-- `Risks / unknowns`: existing BLAS batching may already be close to optimal on some machines; real FFT path must match current spectrogram numerics closely enough.
-
-#### 10. Thread-local scratch buffers for fused kernels
-
-- `Why`: several fused kernels still allocate per-thread temporary `Vec`s inside hot closures.
-- `Current evidence`: `crates/qwen-asr/src/kernels/mod.rs` allocates `gate_up_local` or `gate_buf` inside BF16 and INT8 fused SwiGLU paths.
-- `Likely touch points`: `crates/qwen-asr/src/kernels/mod.rs`, `crates/qwen-asr/src/kernels/neon.rs`, `crates/qwen-asr/src/kernels/avx.rs`
-- `Expected payoff`: less allocator overhead in highly threaded decode; smoother scaling with worker count.
-- `Validation metrics`: single-token decode timing under varied thread counts; allocator traces if available.
-- `Risks / unknowns`: thread-local scratch adds complexity to the custom thread pool; benefits may be small after larger P0 work lands.
-
-#### 11. Parallel load-time pack and quantize
-
-- `Why`: once more load-time prepack work is added, model startup can become the new bottleneck; research should include how to parallelize that work safely.
-- `Current evidence`:
-  - `crates/qwen-asr/src/decoder.rs` already quantizes all decoder and `lm_head` weights during load.
-  - There is no explicit parallelization across layers or heads yet.
-- `Likely touch points`: `crates/qwen-asr/src/context.rs`, `crates/qwen-asr/src/decoder.rs`, `crates/qwen-asr/src/encoder.rs`
-- `Expected payoff`: bounded startup growth after adding packed representations; cleaner separation between one-time preprocessing cost and runtime benefit.
-- `Validation metrics`: wall-clock `QwenCtx::load()` time; memory peak during load; amortized benefit over repeated transcriptions.
-- `Risks / unknowns`: loading already relies on mmap lifetimes and owned fused buffers; parallelization strategy should not over-contend with BLAS or OS page faults.
-
-### Design notes from the autoresearch programs
-
-- No public API changes are assumed for any of the above.
-- `aarch64` and `x86_64` may diverge in internal packed layout.
-- `blas` builds and `no-default-features` builds must both remain valid.
-- Prefer stage-wise delivery:
-  - first remove repeated preparation work;
-  - then reduce copy / reorder overhead;
-  - then add architecture-specific microkernels.
-- Do not start from more SIMD micro-functions unless the data path above is already cleaned up.
-- If a smaller precursor change can de-risk a larger `P0` idea, it is acceptable as long as it is benchmarked and committed separately.

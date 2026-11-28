@@ -30,20 +30,6 @@ fn init_gpt2_mapping() -> ([i32; 256], [i32; 512]) {
     (byte_to_unicode, unicode_to_byte)
 }
 
-fn utf8_encode_cp(cp: u32) -> Vec<u8> {
-    if cp < 0x80 {
-        vec![cp as u8]
-    } else if cp < 0x800 {
-        vec![(0xC0 | (cp >> 6)) as u8, (0x80 | (cp & 0x3F)) as u8]
-    } else {
-        vec![
-            (0xE0 | (cp >> 12)) as u8,
-            (0x80 | ((cp >> 6) & 0x3F)) as u8,
-            (0x80 | (cp & 0x3F)) as u8,
-        ]
-    }
-}
-
 /// Decode a GPT-2 encoded token string (vocab key) to raw bytes.
 /// Returns raw bytes instead of String because a single BPE token may
 /// represent only a partial UTF-8 sequence (e.g. 2 of 3 bytes for a CJK
@@ -69,48 +55,11 @@ fn text_to_bpe_unicode(text: &str, byte_to_unicode: &[i32; 256]) -> String {
     let mut out = String::new();
     for &b in text.as_bytes() {
         let cp = byte_to_unicode[b as usize] as u32;
-        for byte in utf8_encode_cp(cp) {
-            out.push(byte as char);
-        }
-    }
-    // Actually, we need to push the encoded codepoint as a char
-    let mut out2 = String::new();
-    for &b in text.as_bytes() {
-        let cp = byte_to_unicode[b as usize] as u32;
         if let Some(ch) = char::from_u32(cp) {
-            out2.push(ch);
+            out.push(ch);
         }
     }
-    out2
-}
-
-fn utf8_char_len(c: u8) -> usize {
-    if c & 0x80 == 0 {
-        1
-    } else if c & 0xE0 == 0xC0 {
-        2
-    } else if c & 0xF0 == 0xE0 {
-        3
-    } else if c & 0xF8 == 0xF0 {
-        4
-    } else {
-        1
-    }
-}
-
-fn split_utf8_symbols(s: &str) -> Vec<String> {
-    let bytes = s.as_bytes();
-    let mut syms = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        let len = utf8_char_len(bytes[i]);
-        let end = (i + len).min(bytes.len());
-        if let Ok(ch) = std::str::from_utf8(&bytes[i..end]) {
-            syms.push(ch.to_string());
-        }
-        i = end;
-    }
-    syms
+    out
 }
 
 pub struct QwenTokenizer {
@@ -233,7 +182,7 @@ impl QwenTokenizer {
             return Some(Vec::new());
         }
 
-        let mut syms = split_utf8_symbols(mapped);
+        let mut syms: Vec<String> = mapped.chars().map(|ch| ch.to_string()).collect();
         if syms.is_empty() {
             return Some(Vec::new());
         }

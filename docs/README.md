@@ -25,10 +25,8 @@ This directory contains the authoritative documentation for QwenASR.
 ### [`research/`](./research/)
 
 - [`README.md`](./research/README.md) — index of experiment logs and protocols
-- [`experiments.md`](./research/experiments.md) — merged optimization experiment diaries (speed round 1, speed round 2, WER recovery, perf-round2 comparison)
-- [`ledger.md`](./research/ledger.md) — ledger of major autoresearch commits and measured gains
-- [`programs.md`](./research/programs.md) — merged autoresearch protocols
+- [`experiments.md`](./research/experiments.md) — measured results and decisions from completed experiments
 
 ## Updating These Docs
 
-Benchmark pages are updated by running the commands in [`benchmarks/README.md`](./benchmarks/README.md) and copying the fresh numbers into [`benchmarks/results.md`](./benchmarks/results.md). If you add a new optimization or experiment, append it to the relevant page under `optimizations/` or `research/` and update the index above.
+Benchmark pages are updated by running the commands in [`benchmarks/README.md`](./benchmarks/README.md) and copying the fresh numbers into [`benchmarks/results.md`](./benchmarks/results.md).
