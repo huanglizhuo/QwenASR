@@ -1,17 +1,16 @@
 # QwenASR Performance Optimizations
 
-This document catalogs the performance optimizations implemented in the pure-Rust QwenASR CPU inference engine. Current HEAD (`d241af9b`) reaches 50× realtime on Apple M5 Pro for full-transcript offline transcription of the 28.2 s benchmark sample (563 ms median inference) — the fastest implementation in the cross-comparison, ahead of both MLX GPU baselines.
+This document describes the Rust CPU inference engine. Measured latency, throughput and accuracy are in the [benchmark results](../benchmarks/results.md).
 
 ## 1. Memory Traffic & Allocation Reduction
 
 - **INT8 Quantization for Decoder**: Decoder attention weights (`QKV`, `O`-projection), the FFN weights (interleaved `gate_up` + `down`), and `lm_head` are quantized to INT8 with per-row scales at load time, cutting single-token decode weight traffic ~4-8× below FP32. Implemented via NEON SDOT INT8 matvec/argmax kernels. (R11-I additionally group-quantized the FFN weights to INT4 for a ~20% further traffic cut, but the full-set WER gate later measured this as a +10.2% relative corpus-WER regression on dev-clean and it was reverted in R12-B5; see `experiments.md`.)
-- **Reusable Workspaces**: Eliminated transient heap allocations in hot paths.
+- **Reusable Workspaces**: Encoder and decoder buffers are reused across calls.
   - **Encoder**: `EncoderBuffers` persists scratch spaces for `chunk_mel`, convolution variables, and `im2col`. The main activation buffer (`x`) and `window_starts` metadata are reused across calls.
   - **Decoder**: `DecoderBuffers` provides pre-allocated scratch for BF16-to-F32 conversions, removing ~140 allocations per prefill pass.
-  - **Transcription**: Embedding assembly buffers are reused instead of being reallocated per chunk.
-  - **Decode hot path (R14-A1)**: The per-token INT8 quantization buffer is `thread_local` and fused SwiGLU kernels take caller scratch, eliminating all per-token heap traffic in the decode loop.
+  - **Decode hot path (R14-A1)**: The fused single-token decoder reuses each worker's SwiGLU scratch across layers.
   - **Mel front-end (R14-A4b)**: Spectrogram scratch (windowing, DFT, power) is `thread_local` and reused across chunks.
-- **Static Weight Prepacking**: Multi-token decoder prefill weights are preconverted from BF16 to F32 at load time and stored in a reusable matrix. This skips repetitive conversions across streaming chunks or segmented prefills.
+- **Static Weight Prepacking**: The encoder loads its BF16 linear weights into reusable F32 buffers. The decoder's BF16 prefill path widens weights into scratch or widens them during SME panel packing.
 
 ## 2. Kernel Fusion & Cache Locality
 
@@ -26,7 +25,7 @@ This document catalogs the performance optimizations implemented in the pure-Rus
   - Vectorized `rms_norm`, `gelu`, and `swiglu` using fast polynomial exponential approximations.
   - RoPE uses NEON vector code for pairwise sub-vector rotations.
   - Bulk BF16 conversions use `vshll_n_u16` (NEON) and `_mm256_cvtepu16_epi32` (AVX2).
-- **Apple Accelerate & vDSP**: Dense linear algebra (causal attention scores, mel spectrogram generation) is offloaded to Accelerate (BLAS). Uses `vvexpf` for batched softmax exponentiation and `vDSP_dotpr` for AMX coprocessor utilization.
+- **Apple Accelerate & vDSP**: Dense linear algebra (causal attention scores, mel spectrogram generation) is offloaded to Accelerate (BLAS). Uses `vvexpf` for batched softmax exponentiation and `vDSP_dotpr` for dot products.
 
 ## 4. Threading & Concurrency
 
@@ -50,9 +49,7 @@ This document catalogs the performance optimizations implemented in the pure-Rus
 
 ## 6. Round 15: engineering changes and transcript checks
 
-These changes are on `r15-speedups`; the long-context decode regression and
-idle-machine thread-count review remain merge gates. Measurements and
-accept/reject decisions are recorded in
+Measurements and decisions are recorded in
 [the experiment log](../research/experiments.md#speed-improvement-experiments--round-15-exact-only-audit-follow-up).
 
 | Item | Retained implementation |
